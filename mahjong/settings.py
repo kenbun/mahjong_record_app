@@ -97,7 +97,7 @@ WSGI_APPLICATION = 'mahjong.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'takefumi$default',
+        'NAME': 'takefumi$mahjong',
         'USER': 'takefumi',
         'PASSWORD': __import__("os").environ.get("MYSQL_PASSWORD", ""),
         'HOST': 'takefumi.mysql.pythonanywhere-services.com',
