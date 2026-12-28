@@ -16,11 +16,11 @@ local_settings.py
 venv/
 /bin/
 /lib/
-/lib64/
+/lib64
 /versions/
 /mahjong/bin/
 /mahjong/lib/
-/mahjong/lib64/
+/mahjong/lib64
 pyvenv.cfg
 __pycache__/
 *.py[cod]
