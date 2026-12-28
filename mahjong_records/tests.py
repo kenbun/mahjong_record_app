@@ -1,6 +1,136 @@
-# -*- coding: utf-8 -*-
-from __future__ import unicode_literals
+from datetime import datetime, timedelta, timezone as tz
+from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.urls import include, path
+from django.utils import timezone
 
-# Create your tests here.
+from .models import User, Game, Record
+from .scoring import calculate_results
+
+
+urlpatterns = [path("", include("mahjong_records.urls"))]
+
+
+@override_settings(ROOT_URLCONF=__name__)
+class MatchTests(TestCase):
+    def setUp(self):
+        self.data = {}
+        for wind in ("east", "south", "west", "north"):
+            user = User.objects.create(name=wind, created_at=timezone.now())
+            self.data[wind] = str(user.pk)
+            self.data[wind + "_score"] = "250"
+
+    def test_points(self):
+        cases = [
+            ([40000, 30000, 20000, 10000], [60, 10, -20, -50]),
+            ([35000, 35000, 20000, 10000], [35, 35, -20, -50]),
+            ([40000, 25000, 25000, 10000], [60, -5, -5, -50]),
+            ([40000, 30000, 15000, 15000], [60, 10, -35, -35]),
+            ([25000] * 4, [0] * 4),
+            ([30100, 9700, 30100, 30100], [16.1, -50.3, 16.1, 16.1]),
+            ([70000, 20000, 20000, -10000], [90, -10, -10, -70]),
+        ]
+        for scores, expected in cases:
+            self.assertEqual([p for _, p in calculate_results(scores)], expected)
+
+    def test_invalid(self):
+        for change in (dict(east_score="251"), dict(north_score="abc"),
+                       dict(east=self.data["west"]), dict(north=""), dict(south_score="")):
+            data = dict(self.data, **change)
+            result = self.client.post("/resister_match/", data)
+            self.assertContains(result, 'role="alert"')
+            for field, value in data.items():
+                self.assertEqual(result.context["form"][field].value(), value)
+            if "east_score" in change:
+                self.assertContains(result, 'value="251"')
+                self.assertContains(result, 'selected', count=4)
+        self.assertFalse(Game.objects.exists())
+
+    def test_registration(self):
+        self.data.update(east_score="350", south_score="350", west_score="200", north_score="100")
+        result = self.client.post("/resister_match/", self.data, follow=True)
+        self.assertContains(result, "35.0")
+        self.assertEqual(sorted(Record.objects.values_list("rank", flat=True)), [1, 1, 3, 4])
+        for url in ("/", "/career/", "/total/", "/record_match/", "/record_user/"):
+            self.assertEqual(self.client.get(url).status_code, 200)
+        for wind in ("east", "south"):
+            result = self.client.get("/{}/user_detail/".format(self.data[wind]))
+            self.assertEqual(result.context["stats"]["ave_rank"], 1)
+
+    def test_atomic(self):
+        with patch.object(Record.objects, "create", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.client.post("/resister_match/", self.data)
+        self.assertFalse(Game.objects.exists())
+
+    def game(self, when, ranks=(1, 2, 3, 4), points=(60, 10, -20, -50)):
+        game = Game.objects.create(playing_date=when)
+        for user, rank, point in zip(User.objects.order_by("pk"), ranks, points):
+            Record.objects.create(game=game, user=user, score=25000, point=point, rank=rank)
+        return game.pk
+
+    def test_registration_visible(self):
+        self.client.post("/resister_match/", self.data)
+        self.assertContains(self.client.get("/"), "east")
+        self.assertContains(self.client.get("/total/"), "east")
+        self.assertEqual(len(self.client.get("/total/").context["stats"]), 4)
+
+    def test_jst_boundary(self):
+        midnight = datetime(2026, 12, 31, 15, tzinfo=tz.utc)
+        tick = timedelta(microseconds=1)
+        self.game(midnight - tick)
+        first = self.game(midnight)
+        last = self.game(midnight + timedelta(days=1) - tick)
+        self.game(midnight + timedelta(days=1))
+        with patch("django.utils.timezone.now", return_value=midnight):
+            result = self.client.get("/")
+            self.assertEqual([g.pk for g in result.context["game"]], [last, first])
+            stats = self.client.get("/total/").context["stats"]
+            self.assertEqual(stats[0]["count_match"], 2)
+            self.assertEqual(stats[0]["sum_point"], 120)
+
+    def test_sort_and_ties(self):
+        self.game(timezone.now(), (1, 1, 3, 4), (35, 35, -20, -50))
+        idle = User.objects.create(name="unused", created_at=timezone.now())
+        with self.assertNumQueries(2):
+            result = self.client.get("/career/")
+        self.assertEqual([r["position"] for r in result.context["stats"]], [1, 1, 3, 4])
+        self.assertEqual(result.context["idle"], [idle])
+        for group in ("basic", "detail", "recent"):
+            columns = self.client.get("/career/", {"group": group}).context["columns"]
+            for col in columns:
+                k = col["field"]
+                for order in ("asc", "desc"):
+                    res = self.client.get("/career/", dict(group=group, sort=k, order=order))
+                    values = [r[k] for r in res.context["stats"]]
+                    self.assertEqual(values, sorted(values, reverse=order == "desc"))
+        self.assertEqual(self.client.get("/career/?sort=invalid").context["sort"], "sum_point")
+
+    def profile(self):
+        return self.client.get("/{}/user_detail/".format(self.data["east"])).context
+
+    def test_recent_and_profile(self):
+        self.assertEqual(self.profile()["stats"]["count_match"], 0)
+        now = timezone.now()
+        self.game(now, (4, 1, 2, 3), (-50, 60, 10, -20))
+        self.assertEqual(self.profile()["stats"]["recent_count"], 1)
+        for i in range(1, 6):
+            self.game(now + timedelta(days=i))
+            if i == 4:
+                self.assertEqual(self.profile()["stats"]["recent_sum"], 190)
+        ctx = self.profile()
+        self.assertEqual(ctx["stats"]["recent_sum"], 300)
+        self.assertEqual(ctx["stats"]["recent_rank"], 1)
+        self.assertEqual(ctx["series"][-1][-1], 250)
+        self.assertEqual([b[1] for b in ctx["distribution"]], [5, 0, 0, 1])
+        self.assertEqual(ctx["awards"][4][1], "5 戦")
+        self.assertEqual(ctx["awards"][-1][1], "-50.0 pt")
+        self.assertEqual(ctx["opponents"][0]["rate"], "83.3%")
+
+    def test_ties(self):
+        self.game(timezone.now(), (1, 1, 1, 1), (0, 0, 0, 0))
+        ctx = self.profile()
+        self.assertEqual(ctx["opponents"][0]["rate"], "―")
+        self.assertEqual(ctx["opponents"][0]["ties"], 1)
+        self.assertEqual(ctx["stats"]["plus"], 0)

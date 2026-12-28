@@ -1,118 +1,85 @@
-# -*- coding: utf-8 -*-
-from __future__ import unicode_literals
+from django.db import transaction
+from django.db.models import Prefetch
+from datetime import timedelta
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
 
-from django.shortcuts import render
-
-# Create your views here.
-from django.http import HttpResponse
-from django.template import loader
-from django.db import models
+from .analysis import ranking, profile
+from .forms import MatchForm
 from .models import User, Record, Game
-import datetime, operator, logging
-import numpy as np
+from .scoring import calculate_results
+
+
+def today_games():
+    # Compare instants directly, even on MySQL without timezone tables.
+    start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    return Game.objects.filter(playing_date__gte=start, playing_date__lt=start + timedelta(days=1))
+
 
 def index(request):
-  today = datetime.date.today()
-  game = Game.objects.filter(playing_date__date=today).order_by("-playing_date")
-  template = loader.get_template('mahjong_records/index.html')
-  context = {
-    'game':game,
-  }
-  return render(request, 'mahjong_records/index.html', context)
+    results = Record.objects.select_related("user").order_by("rank", "pk")
+    games = today_games().order_by("-playing_date", "-pk").prefetch_related(
+        Prefetch("record_set", queryset=results, to_attr="results"))
+    return render(request, "mahjong_records/index.html", {"game": games})
+
+
+def leaderboard(request, daily):
+    records = Record.objects.all()
+    if daily:
+        records = records.filter(game__in=today_games())
+    context = ranking(User.objects.order_by("pk"), records, request.GET, daily)
+    return render(request, "mahjong_records/career.html", context)
+
 
 def total(request):
-  today = datetime.date.today()
-  game = Game.objects.filter(playing_date__date=today)
-  users = User.objects.filter(record__game__playing_date__date=today).distinct()
-  user_data = [{'name':user.name, 'id':user.id} for user in users]
-  for i, user in enumerate(users):
-    user_data[i].update(user.record_set.filter(game__playing_date__date=today).aggregate(sum_point=models.Sum('point'),ave_rank=models.Avg('rank'),max_score=models.Max('score'),ave_score=models.Avg('score'), count_match=models.Count('rank')))
-    today_records = user.record_set.filter(game__playing_date__date=today)
-    counts = today_records.count()
-    top = today_records.filter(rank=1).count()
-    worst = today_records.filter(rank=4).count()
-    user_data[i].update({"top_rate":float(top/counts), "avoid_worst_rate":1-float(worst/counts)})
-  template = loader.get_template('mahjong_records/total.html')
-  context = {
-    'game':game,
-    'stats':sorted(user_data, key=operator.itemgetter('sum_point'), reverse=True),
-  }
-  return render(request, 'mahjong_records/total.html', context)
+    return leaderboard(request, True)
+
 
 def career(request):
-  users = User.objects.all()
-  user_data = [{'name':user.name, 'id':user.id} for user in users]
-  for i, user in enumerate(users):
-    if user.record_set.count() > 0:
-      user_data[i].update(user.record_set.aggregate(sum_point=models.Sum('point'),ave_rank=models.Avg('rank'),max_score=models.Max('score'),ave_score=models.Avg('score'), count_match=models.Count('rank')))
-      counts = user.record_set.count()
-      top = user.record_set.filter(rank=1).count()
-      worst = user.record_set.filter(rank=4).count()
-      user_data[i].update({"top_rate":float(top/counts), "avoid_worst_rate":1-float(worst/counts)})
-    else:
-      user_data[i].update({"sum_point":0,"ave_rank":0,"max_score":0,"ave_score":0, "count_match":0, "top_rate":0, "avoid_worst_rate":0})
-  template = loader.get_template('mahjong_records/career.html')
-  context = {
-    'stats':sorted(user_data, key=operator.itemgetter('sum_point'), reverse=True),
-  }
-  return HttpResponse(template.render(context, request))
+    return leaderboard(request, False)
+
 
 def record_match(request):
-  users = User.objects.all()
-  home = {"east":"東家", "south":"南家", "west":"西家", "north":"北家"}
+    return render(request, "mahjong_records/record_match.html", {"form": MatchForm()})
 
-  return render(request, 'mahjong_records/record_match.html', {'users':users, 'home':home,})
 
+@require_POST
 def resister_match(request):
-  users = User.objects.all()
-  home = {"east":"東家", "south":"南家", "west":"西家", "north":"北家"}
-  user_score = {}
-  uma_oka = [50.0, 10.0, -10.0, -30.0]
-  temp = []
+    form = MatchForm(request.POST)
+    if not form.is_valid():
+        return render(request, "mahjong_records/record_match.html", {"form": form})
 
-  for player in home:
-    user_score[request.POST[player]] = int(request.POST[player+'_score'])
+    scores = form.cleaned_data["scores"]
+    with transaction.atomic():
+        game = Game.objects.create(playing_date=timezone.now())
+        for player, score, (rank, point) in zip(
+            form.cleaned_data["players"], scores, calculate_results(scores)
+        ):
+            Record.objects.create(game=game, user_id=player, score=score, rank=rank, point=point)
+    return redirect("mahjong_records:game_detail", game_id=game.pk)
 
-  if (sum(user_score.values())!=(250*4)) or (0 in user_score) or (len(user_score) != len(set(user_score))):
-    return render(request, 'mahjong_records/record_match.html', {
-      'users':users, 
-      'home':home,
-      'error_message':"正しく入力してください",
-      'request':request
-      })
-  else:
-    today = datetime.datetime.today()
-    game = Game.objects.create(playing_date=today)
-    arr = np.array(list(user_score.values()))
-    u,inv,k=np.unique(-np.sort(arr)[::-1], return_inverse=True, return_counts=True)
-    for i, userid_score in enumerate(sorted(user_score.items(), key=lambda x:x[1], reverse=True)):
-      user_score = userid_score[1]*100
-      rank=k[:inv[i]].sum()+1
-      user_point = float(user_score/1000)+uma_oka[rank-1]/k[inv[i]]-30.0
-      Record.objects.create(rank=rank, score=user_score, point=user_point, user=users.get(id=userid_score[0]), game=game)
-
-    return render(request, 'mahjong_records/resister_success.html', {'message':"対局結果を記録しました."})
 
 def record_user(request):
-   return render(request, 'mahjong_records/record_user.html')
+    return render(request, "mahjong_records/record_user.html")
 
+
+@require_POST
 def resister_user(request):
-  today = datetime.datetime.today()
-  user = User.objects.create(name=request.POST["name"], created_at=today)
-  return render(request, 'mahjong_records/resister_success.html', {'message':"プレイヤー登録を完了しました."})
+    name = request.POST.get("name", "").strip()
+    if not 1 <= len(name) <= 32:
+        return render(request, "mahjong_records/record_user.html", {"error": True, "name": name})
+    User.objects.create(name=name, created_at=timezone.now())
+    return redirect("mahjong_records:career")
+
 
 def user_detail(request, user_id):
-  user = User.objects.get(id=user_id)
-  if user.record_set.count() > 0:
-    records = user.record_set.all().order_by("-game__playing_date")
-    stats = user.record_set.aggregate(sum_point=models.Sum('point'),ave_rank=models.Avg('rank'),max_score=models.Max('score'),ave_score=models.Avg('score'), count_match=models.Count('rank'))
-    counts = user.record_set.count()
-    top = user.record_set.filter(rank=1).count()
-    worst = user.record_set.filter(rank=4).count()
-    stats.update({"top_rate":float(top/counts), "avoid_worst_rate":1-float(worst/counts)})
-  return render(request, 'mahjong_records/user_detail.html', {'user':user, 'stats':stats, 'records':records})
+    user = get_object_or_404(User, pk=user_id)
+    records = list(user.record_set.select_related("game").order_by("game__playing_date", "game_id"))
+    return render(request, "mahjong_records/user_detail.html", profile(user, records))
+
 
 def game_detail(request, game_id):
-  game = Game.objects.get(id=game_id)
-  records = game.record_set.all().order_by("rank")
-  return render(request, 'mahjong_records/game_detail.html', {'records':records})
+    game = get_object_or_404(Game, pk=game_id)
+    records = game.record_set.select_related("user").order_by("rank")
+    return render(request, "mahjong_records/game_detail.html", {"records": records})

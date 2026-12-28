@@ -1,14 +1,11 @@
 {% extends "mahjong_records/base.html" %}
 {% block content %}
-<h1 align="center"> プレイヤー登録 </h1>
-<form action="{% url 'mahjong_records:resister_user' %}" method="post" align="center">
+<h1>プレイヤー登録</h1>
+<form action="{% url 'mahjong_records:resister_user' %}" method="post">
 {% csrf_token %}
-<fieldset>
-    <div>
-        <label>プレイヤー名</label>
-        <input type="text" name="name">
-    </div>
-</fieldset>
-<input type="submit" value="記録">
+{% if error %}<p role="alert">1〜32文字で入力してください。</p>{% endif %}
+<label for="name">プレイヤー名</label>
+<input id="name" name="name" value="{{ name }}" required maxlength="32">
+<button>登録する</button>
 </form>
-{% endblock%}
+{% endblock %}

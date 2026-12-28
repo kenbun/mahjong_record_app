@@ -1,54 +1,55 @@
 {% extends "mahjong_records/base.html" %}
+{% load static %}
 {% block content %}
-<h1 align="center"> {{user.name}} 通算成績</h1>
-<hr>
-{% if stats %}
-  <table align="center" >
-    <thead>
-        <tr>
-            <th>平均着順</th>
-            <th>総合ポイント</th>
-            <th>最大スコア</th>
-            <th>平均スコア</th>
-            <th>トップ率</th>
-            <th>4着回避率</th>
-            <th>総対局数</th>
-        </tr>
-    </thead>
-    <tbody>
-        <tr>  
-            <th>{{stats.ave_rank|floatformat:2}}</th>
-            <th>{{stats.sum_point|floatformat:1}}</th>
-            <th>{{stats.max_score}}</th>
-            <th>{{stats.ave_score|floatformat:2}}</th>
-            <th>{{stats.top_rate|floatformat:2}}</th>
-            <th>{{stats.avoid_worst_rate|floatformat:2}}</th>
-            <th>{{stats.count_match}}</th>
-        </tr>
-    </tbody>
-  </table>
-  <br>
-   <table align="center" border="1">
-        <thead>
-            <tr>
-                <th>対局日時</th>
-                <th>着順</th>
-                <th>点棒</th>
-                <th>ポイント</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for data in records %}
-                <tr>
-                    <th><a  href="{% url 'mahjong_records:game_detail' data.game.id %}">{{data.game.playing_date|date:"20y/n/j H:i"}}</a></th>
-                    <th>{{data.rank}}</th>
-                    <th>{{data.score}}</th>
-                    <th>{{data.point|floatformat:1}}</th>
-                </tr>
-            {%endfor%}
-        </tbody>
-    </table>
-{% else %}
-<h2>対局記録なし</h2>
-{% endif %}
+<h1>{{ user.name }} の成績</h1>
+{% if records %}
+<div class="metrics">
+{% for label, all, last in highlights %}<div>{{ label }}<b class="{{ all.tone }}">{{ all.text }}</b></div>{% endfor %}
+</div>
+<p>通算 {{ stats.count_match }} 戦　·　直近 {{ recent|length }} 戦　→ 最新</p>
+<div class="tiles">{% for r in recent %}
+<a href="{% url 'mahjong_records:game_detail' r.game_id %}" title="{{ r.game.playing_date|date:'Y/m/d H:i' }} {{ r.point|floatformat:1 }} pt" aria-label="{{ r.rank }}着の対局詳細"><i>{{ r.rank }}着</i></a>
+{% endfor %}</div>
+<section class="panel">
+<h2>累積ポイント推移</h2>
+{{ series|json_script:"series" }}
+<svg id="trend" role="img" aria-label="累積ポイントの推移。下のスライダーで各対局を確認できます"></svg>
+<input type="range" id="pick" aria-label="対局番号" min="1" max="{{ stats.count_match }}" value="{{ stats.count_match }}">
+<output id="readout" for="pick"></output>
+</section>
+<section class="panel">
+<h2>着順分布</h2>
+{% for rank, n, pct in distribution %}
+<div class="bar"><b>{{ rank }}着</b><div><span style="width:{{ pct }}%"></span></div><span>{{ n }}回</span><span>{{ pct }}%</span></div>
+{% endfor %}
+</section>
+<div class="tabs" id="switch">
+<a href="#summary">成績詳細</a><a href="#opponents">対戦相手</a><a href="#best">自己記録</a><a href="#history">履歴</a>
+</div>
+<section id="summary"><table>
+<thead><tr><th>項目</th><th>通算</th><th>直近 {{ recent|length }} 戦</th></tr></thead>
+<tbody>{% for label, all, last in compare %}
+<tr><th>{{ label }}</th><td class="{{ all.tone }}">{{ all.text }}</td><td class="{{ last.tone }}">{{ last.text }}</td></tr>
+{% endfor %}</tbody></table></section>
+<section id="opponents"><table>
+<thead><tr><th>対戦相手</th><th>同卓数</th><th>勝</th><th>負</th><th>同着</th><th>勝率</th><th>平均着順差</th></tr></thead>
+<tbody>{% for o in opponents %}
+<tr><th><a href="{% url 'mahjong_records:user_detail' o.user.pk %}">{{ o.user.name }}</a></th>
+<td>{{ o.count }}</td><td>{{ o.wins }}</td><td>{{ o.losses }}</td><td>{{ o.ties }}</td><td>{{ o.rate }}</td><td>{{ o.gap }}</td></tr>
+{% empty %}<tr><td colspan="7">同卓記録なし</td></tr>{% endfor %}</tbody></table>
+<p class="note">勝率は同着を除外。着順差は相手の着順 − 自分の着順。</p></section>
+<section id="best"><table>
+<thead><tr><th>自己記録</th><th>記録</th><th>達成日</th></tr></thead>
+<tbody>{% for label, value, r in awards %}
+<tr><th>{{ label }}</th><td>{{ value }}</td>
+<td>{% if r %}<a href="{% url 'mahjong_records:game_detail' r.game_id %}">{{ r.game.playing_date|date:"Y/m/d" }}</a>{% else %}―{% endif %}</td></tr>
+{% endfor %}</tbody></table><p class="note">連続記録と日別収支の日付は、対象の最後の対局を開きます。</p></section>
+<section id="history"><table>
+<thead><tr><th>対局日時</th><th>着順</th><th>素点</th><th>Pt</th></tr></thead>
+<tbody>{% for r in records %}
+<tr><th><a href="{% url 'mahjong_records:game_detail' r.game_id %}">{{ r.game.playing_date|date:"Y/m/d H:i" }}</a></th>
+<td>{{ r.rank }}</td><td>{{ r.score }}</td><td class="{% if r.point > 0 %}gain{% elif r.point < 0 %}loss{% endif %}">{% if r.point > 0 %}+{% endif %}{{ r.point|floatformat:1 }}</td></tr>
+{% endfor %}</tbody></table></section>
+<script src="{% static 'mahjong_records/profile.js' %}"></script>
+{% else %}<h2>対局記録なし</h2>{% endif %}
 {% endblock %}

@@ -1,36 +1,28 @@
 {% extends "mahjong_records/base.html" %}
 {% block content %}
-<h1 align="center"> 通算成績 </h1>
-<hr>
-<table align="center" border="1">
-    <thead>
-        <tr>
-            <th>順位</th>
-            <th>名前</th>
-            <th>平均着順</th>
-            <th>総合ポイント</th>
-            <th>最大スコア</th>
-            <th>平均スコア</th>
-            <th>トップ率</th>
-            <th>4着回避率</th>
-            <th>総対局数</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for user in stats %}
-            <tr>  
-                <th>{{forloop.counter}}</th>
-                <th><strong><a  href="{% url 'mahjong_records:user_detail' user.id %}">{{user.name}}</a></strong></th>
-                <th>{{user.ave_rank|floatformat:2}}</th>
-                <th><strong>{{user.sum_point|floatformat:1}}</strong></th>
-                <th>{{user.max_score}}</th>
-                <th>{{user.ave_score|floatformat:2}}</th>
-                <th>{{user.top_rate|floatformat:2}}</th>
-                <th>{{user.avoid_worst_rate|floatformat:2}}</th>
-                <th>{{user.count_match}}</th>
-            </tr>
-        {%endfor%}
-    </tbody>
-</table>
-<hr>
+<h1>{% if daily %}本日の総合成績{% else %}通算成績{% endif %}</h1>
+<div class="tabs">
+{% for k, label in groups.items %}
+<a href="?group={{ k }}" {% if group == k %}aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+</div>
+{% if stats %}
+<section class="board"><table>
+<thead><tr><th>順位</th><th>名前</th>
+{% for col in columns %}
+<th {% if col.field == sort %}aria-sort="{% if order == 'asc' %}ascending{% else %}descending{% endif %}"{% endif %}>
+<a href="?group={{ group }}&amp;sort={{ col.field }}&amp;order={{ col.order }}">{{ col.label }}
+{% if col.field == sort %}{% if order == 'asc' %}↑{% else %}↓{% endif %}{% else %}↕{% endif %}</a></th>
+{% endfor %}
+</tr></thead><tbody>
+{% for row in stats %}
+<tr><td>{{ row.position }}</td>
+<th><a href="{% url 'mahjong_records:user_detail' row.user.pk %}">{{ row.user.name }}</a></th>
+{% for cell in row.cells %}<td class="{{ cell.tone }}">{{ cell.text }}</td>{% endfor %}
+</tr>
+{% endfor %}
+</tbody></table></section>
+<p class="note">項目名で並び替え{% if group == 'recent' %} · 5戦未満は対局済みの分で集計{% endif %}</p>
+{% else %}<h2>対局なし</h2>{% endif %}
+{% if idle %}<p>未対局（順位対象外）{% for u in idle %} <a href="{% url 'mahjong_records:user_detail' u.pk %}">{{ u.name }}</a>{% endfor %}</p>{% endif %}
 {% endblock %}

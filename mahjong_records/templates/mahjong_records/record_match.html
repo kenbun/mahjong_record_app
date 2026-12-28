@@ -1,25 +1,31 @@
 {% extends "mahjong_records/base.html" %}
 {% block content %}
-<h1 align="center"> 対局結果 記録 </h1>
-<form action="{% url 'mahjong_records:resister_match' %}" method="post" align="center">
+<h1>対局結果の記録</h1>
+<form method="post" action="{% url 'mahjong_records:resister_match' %}" novalidate>
 {% csrf_token %}
-<fieldset>
-    {% if error_message %}<p><strong>{{ error_message }}</strong></p>{% endif %}
-    {% for player, ja_player in home.items %}
-        <h3>{{ja_player}}</h3>
-        <label>プレイヤー</label>
-        <select name="{{player}}">
-            <option selected="selected" value=0>プレイヤー選択</option>
-            {% for user in users %}
-                <option value="{{user.id}}">{{user.name}}</option>
-            {% endfor %}
-        </select>
-        <div>
-            <label>最終点棒</label>
-            <input type="number" name="{{player}}_score" value="250">00
-        </div>
-    {% endfor %}
-</fieldset>
-<input type="submit" value="記録">
+<p>100点単位で入力してください。例：25,000点 → 250</p>
+{% if form.errors %}<div role="alert">入力内容を確認してください。{{ form.non_field_errors }}</div>{% endif %}
+{% for wind, player, score in form.rows %}
+<div class="seat">
+  <i>{{ wind }}</i>
+  <div>{{ player.label_tag }}{{ player }}{{ player.errors }}</div>
+  <div>{{ score.label_tag }}<div class="amount">{{ score }}00 点</div>{{ score.errors }}</div>
+</div>
+{% endfor %}
+<p>合計　<output id="sum"></output> / 100,000 点</p>
+<button>対局を記録する</button>
 </form>
-{% endblock%}
+<script>
+const fields = [...document.querySelectorAll('.amount input')];
+function updateSum() {
+  const values = fields.map(field => field.value.trim());
+  const sum = document.getElementById('sum');
+  const total = values.reduce((n, value) => n + Number(value), 0) * 100;
+  sum.textContent = values.every(v => /^[+-]?[0-9]+$/.test(v)) ? total.toLocaleString('ja-JP') : '—';
+  sum.classList.toggle('off', total !== 100000);
+}
+document.addEventListener('input', updateSum);
+window.addEventListener('pageshow', updateSum);
+updateSum();
+</script>
+{% endblock %}

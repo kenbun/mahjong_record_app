@@ -1,24 +1,21 @@
-<!DOCTYPE html>
+{% load static %}
+<!doctype html>
 <html lang="ja">
 <head>
-{% load static %}
-<!DOCTYPE html>
-<html lang="ja">
-<meta charset="UTF-8">
-<title>麻雀成績記録アプリ</title>
-<link rel="stylesheet" type="text/css" href="{% static 'mahjong_records/style.css' %}">
-<nav>
-  <ul>
-    <li><a href="{% url 'mahjong_records:index'%}" class="default_text">本日の対局結果</a></li>
-    <li><a href="{% url 'mahjong_records:total'%}" class="default_text">本日の総合成績</a></li>
-    <li><a href="{% url 'mahjong_records:career'%}" class="default_text">通算成績</a></li>
-    <li><a href="{% url 'mahjong_records:record_match' %}" class="register_text">対局結果の記録</a></li>
-    <li><a href="{% url 'mahjong_records:record_user' %}" class="register_text">プレイヤー登録</a></li>
-  </ul>
-</nav>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雀録 ｜ 麻雀成績帳</title>
+<link rel="stylesheet" href="{% static 'mahjong_records/style.css' %}">
 </head>
 <body>
-    {% block content %}
-    {% endblock %}
+<header><div class="brand"><i>中</i> 雀録 <small>麻雀成績帳</small></div>
+<nav>
+<a href="{% url 'mahjong_records:index' %}">本日の対局</a>
+<a href="{% url 'mahjong_records:total' %}">本日の成績</a>
+<a href="{% url 'mahjong_records:career' %}">通算成績</a>
+<a href="{% url 'mahjong_records:record_user' %}">プレイヤー登録</a>
+<a class="cta" href="{% url 'mahjong_records:record_match' %}">＋ 対局を記録</a>
+</nav></header>
+<main>{% block content %}{% endblock %}</main>
 </body>
 </html>

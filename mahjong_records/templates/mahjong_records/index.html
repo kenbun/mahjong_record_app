@@ -1,11 +1,10 @@
 {% extends "mahjong_records/base.html" %}
 {% block content %}
 <h1 align="center"> 本日の対局 </h1>
-<hr>
-{% if game.exists %}
+{% if game %}
     {% for halfround in game %}
         <h3 align="center"> {{halfround.playing_date|date:"20y/n/j H:i"}}</h3>
-        <table align="center" border="1">
+        <section><table>
             <thead>
                 <tr>
                     <th>着順</th>
@@ -15,7 +14,7 @@
                 </tr>
             </thead>
             <tbody>
-                {% for datas in halfround.users %}
+                {% for datas in halfround.results %}
                     <tr>
                         <th><strong>{{datas.rank}}</strong></th>
                         <th><strong><a  href="{% url 'mahjong_records:user_detail' datas.user.id %}">{{datas.user.name}}</a></strong></th>
@@ -24,8 +23,7 @@
                     </tr>
                 {%endfor%}
             </tbody>
-        </table>
-    <hr>
+        </table></section>
     {% endfor %}
 {% else %}
     <h2>対局なし</h2>

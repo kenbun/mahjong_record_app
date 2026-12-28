@@ -1,8 +1,7 @@
 {% extends "mahjong_records/base.html" %}
 {% block content %}
 <h1 align="center"> {{records.first.game.playing_date|date:"20y/n/j H:i"}}の対局結果 </h1>
-<hr>
-<table align="center" border="1">
+<section><table>
     <thead>
         <tr>
             <th>着順</th>
@@ -21,5 +20,5 @@
             </tr>
         {%endfor%}
     </tbody>
-</table>
+</table></section>
 {% endblock%}
