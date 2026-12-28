@@ -10,34 +10,18 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 import os
-import environ
-from pathlib import Path
 import dj_database_url
-#import django_heroku
-#from .local_settings import *
-# from decouple import config
-from environs import Env  # new
+from dotenv import load_dotenv
+from django.core.management.utils import get_random_secret_key
+from django.core.exceptions import ImproperlyConfigured
 
-env = Env()  # new
-env.read_env()  # new
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+MEDIA_ROOT = os.path.join(BASE_DIR, "media")
+MEDIA_URL = "/media/"
+DEBUG = False
+ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
-MEDIA_ROOT=os.path.join(BASE_DIR,'media')
-MEDIA_URL='/media/'
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
-
-# SECURITY WARNING: keep the secret key used in production secret!
-
-# SECURITY WARNING: don't run with debug turned on in production!
-#DEBUG = env.bool("DEBUG", default=False)
-DEBUG=False
-ALLOWED_HOSTS = ['localhost','.pythonanywhere.com', 'takefumi.pythonanywhere.com']
-CSRF_COOKIE_SECURE=True
-SESSION_COOKIE_SECURE=True
-
-# Application definition
 
 INSTALLED_APPS = [
     'mahjong_records.apps.MahjongRecordsConfig',
@@ -84,26 +68,10 @@ WSGI_APPLICATION = 'mahjong.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/3.2/ref/settings/#databases
 
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.postgresql_psycopg2',
-#         'NAME': 'mahjong',
-#         'USER': 'user',
-#         'PASSWORD': __import__("os").environ.get("MYSQL_PASSWORD", ""),
-#         'HOST': 'host',
-#         'PORT': '',
-#     }
-# }
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'takefumi$mahjong',
-        'USER': 'takefumi',
-        'PASSWORD': __import__("os").environ.get("MYSQL_PASSWORD", ""),
-        'HOST': 'takefumi.mysql.pythonanywhere-services.com',
-         'OPTIONS': {
-            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
-        },
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": os.path.join(BASE_DIR, "db.sqlite3"),
     }
 }
 
@@ -155,19 +123,29 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # )
 
 
-try:
+# Keep existing private deployment overrides outside version control.
+if os.path.isfile(os.path.join(BASE_DIR, "mahjong", "local_settings.py")):
     from .local_settings import *
-except ImportError:
-   pass
 
-from django.core.management.utils import get_random_secret_key
-SECRET_KEY = get_random_secret_key()  
-#if not DEBUG:
-    #SECRET_KEY = env.str('SECRET_KEY')
-    #import django_heroku #追加
-    #django_heroku.settings(locals()) #追加
+DEBUG = os.getenv("DJANGO_DEBUG", str(DEBUG)).lower() in ("true", "1", "yes")
+if os.getenv("DJANGO_ALLOWED_HOSTS"):
+    ALLOWED_HOSTS = [host.strip() for host in os.environ["DJANGO_ALLOWED_HOSTS"].split(",")]
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or globals().get("SECRET_KEY") or get_random_secret_key()
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
 
-db_from_env = dj_database_url.config(conn_max_age=600, ssl_require=True)
-DATABASES['default'].update(db_from_env)
-
-#STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+if os.getenv("DATABASE_URL"):
+    DATABASES["default"] = dj_database_url.config(conn_max_age=600, ssl_require=True)
+elif os.getenv("MYSQL_DATABASE"):
+    required = ("MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_HOST")
+    if not all(os.getenv(key) for key in required):
+        raise ImproperlyConfigured("Set MYSQL_USER, MYSQL_PASSWORD and MYSQL_HOST.")
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.mysql",
+        "NAME": os.environ["MYSQL_DATABASE"],
+        "USER": os.environ["MYSQL_USER"],
+        "PASSWORD": os.environ["MYSQL_PASSWORD"],
+        "HOST": os.environ["MYSQL_HOST"],
+        "PORT": os.getenv("MYSQL_PORT", "3306"),
+        "OPTIONS": {"init_command": "SET sql_mode='STRICT_TRANS_TABLES'"},
+    }
