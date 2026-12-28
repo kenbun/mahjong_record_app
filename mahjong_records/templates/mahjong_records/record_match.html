@@ -1,10 +1,45 @@
 {% extends "mahjong_records/base.html" %}
 {% block content %}
+{% if simulation %}
+<h1>順位シミュレーション</h1>
+<p>今の点数で終了した場合の本日順位です。試算は保存されません。</p>
+{% if preview %}
+<div id="preview">
+<section><table>
+<thead><tr><th>仮順位</th><th>名前</th><th>現在順位</th><th>現在Pt</th><th>今回Pt</th><th>仮合計Pt</th></tr></thead>
+<tbody>
+{% for row in preview %}
+<tr>
+<th>{{ row.position }}位
+{% if row.movement > 0 %}<span class="rise">↑</span>{% elif row.movement < 0 %}<span class="fall">↓</span>{% endif %}</th>
+<td>{{ row.user.name }}</td><td>{% if row.previous %}{{ row.previous }}位{% else %}―{% endif %}</td>
+<td>{{ row.prior }}</td><td>{{ row.change }}</td><td><strong>{{ row.projected }}</strong></td>
+</tr>
+{% endfor %}
+</tbody></table></section>
+<form method="post" action="{% url 'mahjong_records:record_match' %}">
+{% csrf_token %}
+{% for field in transfer %}{{ field.as_hidden }}{% endfor %}
+<button>この結果を登録画面へ</button>
+</form>
+</div>
+{% endif %}
+{% else %}
 <h1>対局結果の記録</h1>
-<form method="post" action="{% url 'mahjong_records:resister_match' %}" novalidate>
+{% endif %}
+<form id="match" method="post" action="{% if simulation %}{% url 'mahjong_records:simulate' %}{% else %}{% url 'mahjong_records:resister_match' %}{% endif %}" novalidate>
 {% csrf_token %}
 <p>100点単位で入力してください。例：25,000点 → 250</p>
 {% if form.errors %}<div role="alert">入力内容を確認してください。{{ form.non_field_errors }}</div>{% endif %}
+<fieldset><legend>精算方法</legend>
+{{ form.mode.errors }}
+{% for option in form.mode %}{{ option }} {% endfor %}
+<p id="half">素点とウマ・オカを含む獲得Ptを半分にし、0.1pt単位で四捨五入します。</p>
+<div id="custom">
+{% for field in form.rules %}<label>{{ field.label }}{{ field }}</label>{{ field.errors }}{% endfor %}
+<p>25,000点持ち ・ <span id="target"></span>点返し</p>
+</div>
+</fieldset>
 {% for wind, player, score in form.rows %}
 <div class="seat">
   <i>{{ wind }}</i>
@@ -13,7 +48,14 @@
 </div>
 {% endfor %}
 <p>合計　<output id="sum"></output> / 100,000 点</p>
-<button>対局を記録する</button>
+{% if form.deposit %}
+<fieldset id="deposit"><legend>供託 {{ form.deposit }} 点の受取人</legend>
+{% for key, wind in form.leaders %}
+<label><input type="radio" name="recipient" value="{{ key }}" {% if form.data.recipient == key %}checked{% endif %}>{{ wind }}家</label>
+{% endfor %}
+</fieldset>
+{% endif %}
+<button>{% if simulation %}本日の順位を試算する{% else %}対局を記録する{% endif %}</button>
 </form>
 <script>
 const fields = [...document.querySelectorAll('.amount input')];
@@ -24,7 +66,26 @@ function updateSum() {
   sum.textContent = values.every(v => /^[+-]?[0-9]+$/.test(v)) ? total.toLocaleString('ja-JP') : '—';
   sum.classList.toggle('off', total !== 100000);
 }
-document.addEventListener('input', updateSum);
+const match = document.getElementById('match');
+function updateRules() {
+  const mode = match.elements.mode.value;
+  document.getElementById('half').hidden = mode !== 'half';
+  document.getElementById('custom').hidden = mode !== 'custom';
+  document.getElementById('target').textContent =
+    (25000 + Number(match.elements.oka.value) * 250).toLocaleString('ja-JP');
+}
+match.addEventListener('input', event => {
+  const preview = document.getElementById('preview');
+  if (preview) preview.hidden = true;
+  if (event.target.closest('.seat')) {
+    const deposit = document.getElementById('deposit');
+    if (deposit) deposit.remove();
+  }
+  updateSum();
+  updateRules();
+});
+window.addEventListener('pageshow', updateRules);
+updateRules();
 window.addEventListener('pageshow', updateSum);
 updateSum();
 </script>

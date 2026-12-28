@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .analysis import ranking, profile
+from .analysis import ranking, profile, display
 from .forms import MatchForm
 from .models import User, Record, Game
 from .scoring import calculate_results
@@ -41,7 +41,41 @@ def career(request):
 
 
 def record_match(request):
-    return render(request, "mahjong_records/record_match.html", {"form": MatchForm()})
+    return render(request, "mahjong_records/record_match.html", {"form": MatchForm(request.POST if request.method == "POST" else None)})
+
+
+def match_records(form):
+    data = form.cleaned_data
+    scores = data["scores"]
+    return [Record(user_id=int(player), score=score, rank=rank, point=point)
+            for player, score, (rank, point) in zip(
+                data["players"], scores, calculate_results(scores, **data["rules"]))]
+
+
+def simulate(request):
+    form = MatchForm(request.POST if request.method == "POST" else None, simulation=True)
+    context = {"form": form, "simulation": True}
+    if form.is_valid():
+        extra = match_records(form)
+        users = User.objects.order_by("pk")
+        records = Record.objects.filter(game__in=today_games())
+        current = ranking(users, records, {}, True)["stats"]
+        before = {row["user"].pk: row for row in current}
+        changes = {r.user_id: r.point for r in extra}
+        rows = ranking(users, records, {}, True, extra)["stats"]
+        for row in rows:
+            pk = row["user"].pk
+            old = before.get(pk, {})
+            position = old.get("position")
+            row.update(previous=position, movement=position - row["position"] if position else 0,
+                       prior=display("sum_point", old.get("sum_point", 0))["text"],
+                       change=display("sum_point", changes[pk])["text"] if pk in changes else "―",
+                       projected=display("sum_point", row["sum_point"])["text"])
+        context.update(preview=rows, transfer=MatchForm(
+            auto_id=False, initial={field.name: field.value() for field in form}))
+        for (_, _, field), record in zip(context["transfer"].rows, extra):
+            context["transfer"].initial[field.name] = record.score // 100
+    return render(request, "mahjong_records/record_match.html", context)
 
 
 @require_POST
@@ -50,13 +84,11 @@ def resister_match(request):
     if not form.is_valid():
         return render(request, "mahjong_records/record_match.html", {"form": form})
 
-    scores = form.cleaned_data["scores"]
     with transaction.atomic():
         game = Game.objects.create(playing_date=timezone.now())
-        for player, score, (rank, point) in zip(
-            form.cleaned_data["players"], scores, calculate_results(scores)
-        ):
-            Record.objects.create(game=game, user_id=player, score=score, rank=rank, point=point)
+        for record in match_records(form):
+            Record.objects.create(game=game, user_id=record.user_id, score=record.score,
+                                  rank=record.rank, point=record.point)
     return redirect("mahjong_records:game_detail", game_id=game.pk)
 
 

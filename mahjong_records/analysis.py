@@ -48,7 +48,7 @@ def statistics(rows):
                 recent_rank=sum(r.rank for r in recent)/len(recent), recent_count=len(recent))
 
 
-def ranking(users, records, params, daily):
+def ranking(users, records, params, daily, extra=()):
     groups = {k: v[0] for k, v in GROUPS.items() if not daily or k != "recent"}
     group = params.get("group", "basic")
     if group not in groups:
@@ -67,6 +67,8 @@ def ranking(users, records, params, daily):
 
     grouped = defaultdict(list)
     for r in records.only("user_id", "rank", "score", "point").order_by("game__playing_date", "game_id"):
+        grouped[r.user_id].append(r)
+    for r in extra:
         grouped[r.user_id].append(r)
     rows, idle = [], []
     for user in users:

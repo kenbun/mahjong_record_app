@@ -111,3 +111,12 @@ td { text-align:center; padding:12px 9px; font-variant-numeric:tabular-nums }
   td { padding:10px 5px; font-size:14px }
   .metrics div { padding:10px 6px }
 }
+
+#match fieldset { border:1px solid #ffffff30; border-radius:10px; margin:12px 0; min-width:0 }
+#match fieldset label { display:inline-block; padding:6px; font-size:15px }
+#match input[type=radio] { width:auto; accent-color:#e2b368 }
+#custom label { width:31% }
+#preview td { text-align:center; padding:12px 8px; white-space:nowrap; font-variant-numeric:tabular-nums }
+#preview th { white-space:nowrap }
+.rise { color:#8df4ca }
+.fall { color:#ff9585 }

@@ -58,6 +58,59 @@ class MatchTests(TestCase):
             result = self.client.get("/{}/user_detail/".format(self.data[wind]))
             self.assertEqual(result.context["stats"]["ave_rank"], 1)
 
+    def test_half_rounding(self):
+        scores = [40100, 30100, 19900, 9900]
+        self.assertEqual([p for _, p in calculate_results(scores, "half")],
+                         [30.1, 5.1, -10.1, -25.1])
+
+    def test_simulation(self):
+        self.game(timezone.now(), points=(-10, 10, 10, -10))
+        data = dict(self.data, east_score="400", south_score="300",
+                    west_score="200", north_score="100", mode="half")
+        for _ in range(2):
+            response = self.client.post("/simulate/", data)
+            self.assertContains(response, "この結果を登録画面へ")
+            self.assertContains(response, "↑")
+            self.assertContains(response, "↓")
+        preview = response.context["preview"]
+        self.assertEqual([r["sum_point"] for r in preview], [20, 15, 0, -35])
+        self.assertEqual(Game.objects.count(), 1)
+        self.assertEqual(Record.objects.count(), 4)
+        self.client.post("/resister_match/", data)
+        actual = self.client.get("/total/").context["stats"]
+        self.assertEqual([(r["user"], r["position"], r["sum_point"]) for r in preview],
+                         [(r["user"], r["position"], r["sum_point"]) for r in actual])
+
+    def test_deposit_and_custom_transfer(self):
+        data = dict(self.data, east_score="350", south_score="350", west_score="190",
+                    north_score="100", mode="custom", uma_small="5", uma_large="15", oka="10")
+        for recipient in ("", "west"):
+            self.assertContains(self.client.post("/simulate/", dict(data, recipient=recipient)),
+                                "供託なら受取人")
+        response = self.client.post("/simulate/", dict(data, recipient="south"))
+        transfer = {field.name: field.value() for field in response.context["transfer"]}
+        self.assertEqual(transfer["south_score"], 360)
+        self.assertEqual(response.context["preview"][0]["sum_point"], 33.5)
+        self.assertFalse(self.client.post("/record_match/", transfer).context["form"].errors)
+        self.assertFalse(Game.objects.exists())
+        detail = self.client.post("/resister_match/", transfer, follow=True)
+        self.assertContains(detail, "33.5")
+        game = Game.objects.get()
+        self.assertEqual(game.record_set.get(rank=1).point, 33.5)
+
+    def test_nonparticipants_and_invalid_rules(self):
+        self.game(timezone.now())
+        new = User.objects.create(name="new", created_at=timezone.now())
+        data = dict(self.data, east=str(new.pk))
+        rows = self.client.post("/simulate/", data).context["preview"]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[0]["change"], "―")
+        self.assertIsNone(next(r for r in rows if r["user"] == new)["previous"])
+        for mode in ("custom", "invalid"):
+            invalid = dict(data, mode=mode, uma_small="20", uma_large="10", oka="0")
+            self.assertContains(self.client.post("/resister_match/", invalid), 'role="alert"')
+        self.assertEqual(Game.objects.count(), 1)
+
     def test_atomic(self):
         with patch.object(Record.objects, "create", side_effect=RuntimeError):
             with self.assertRaises(RuntimeError):

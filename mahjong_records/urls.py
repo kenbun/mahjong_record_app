@@ -5,6 +5,7 @@ from . import views
 app_name="mahjong_records"
 
 urlpatterns = [
+    path("simulate/", views.simulate, name="simulate"),
     path('', views.index, name='index'),
     path('total/', views.total, name="total"),
     path('career/', views.career, name="career"),
